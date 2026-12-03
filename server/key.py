@@ -7,10 +7,10 @@
 ###############################################################################
 
 # ---------------- Coze ----------------
-COZE_TOKEN = ""            # 走环境变量 COZE_TOKEN（轮换后的 sat_ 令牌）
+COZE_TOKEN = ""
 COZE_BOT_ID = "7401082582928588841"
 
 # ---------------- 阿里云百炼实时 TTS（Qwen-Audio-TTS/CosyVoice） ----------------
 ALIYUN_TTS_API_KEY = ""    # 走环境变量 ALIYUN_TTS_API_KEY
 # 音色（customer_taiyi 复刻音色对应的真实 voice_id）
-ALIYUN_TTS_VOICE = "qwen-audio-3.1-tts-flash-bailian-7f1354a1e1d94b3983b429dcd298af2b"
+ALIYUN_TTS_VOICE = "qwen-audio-3.1-tts-flash-bailian-6e0f2a56fd4e457fa0a653c961c2a29b"

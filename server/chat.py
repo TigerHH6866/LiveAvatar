@@ -259,10 +259,15 @@ def get_runner(session_id: str) -> "ChatRunner | None":
 class ChatRunner:
     """一轮问答：在独立线程的事件循环里跑完整管线，事件回传给 SSE 生成器。"""
 
-    def __init__(self, session_id: str, text: str, events: Queue) -> None:
+    def __init__(self, session_id: str, text: str, events: Queue,
+                 profile: dict | None = None) -> None:
         self.session_id = session_id
         self.text = text
         self.events = events
+        # 当前数字人的配置：bot_id / voice / token，缺省回退到全局值
+        self.profile = profile or {}
+        # text_only=True 时只跑 Coze 文本，不做 TTS（宿主自己负责播报）
+        self.text_only = bool((profile or {}).get("text_only"))
         self.loop: asyncio.AbstractEventLoop | None = None
         self.task: asyncio.Task | None = None
         self.tts: AliyunTTSClient | None = None
@@ -331,6 +336,9 @@ class ChatRunner:
     async def _pipeline(self) -> None:
         session_id = self.session_id
         state = _session_state(session_id)
+        bot_id = str(self.profile.get("bot_id") or COZE_BOT_ID)
+        voice = str(self.profile.get("voice") or ALIYUN_TTS_VOICE)
+        token = str(self.profile.get("token") or COZE_TOKEN)
         tts: AliyunTTSClient | None = None
         t0 = time.monotonic()
         first_delta: float | None = None
@@ -354,12 +362,13 @@ class ChatRunner:
             )
 
         async with aiohttp.ClientSession() as http:
-            tts = AliyunTTSClient(http, submit, ALIYUN_TTS_VOICE)
-            self.tts = tts
-            self._connect_task = asyncio.create_task(tts.connect())
+            if not self.text_only:
+                tts = AliyunTTSClient(http, submit, voice)
+                self.tts = tts
+                self._connect_task = asyncio.create_task(tts.connect())
 
             payload = {
-                "bot_id": COZE_BOT_ID,
+                "bot_id": bot_id,
                 "user_id": COZE_USER_ID,
                 "stream": True,
                 "auto_save_history": True,
@@ -371,7 +380,7 @@ class ChatRunner:
             if state.get("conversation_id"):
                 url += f"?conversation_id={state['conversation_id']}"
             headers = {
-                "Authorization": f"Bearer {COZE_TOKEN}",
+                "Authorization": f"Bearer {token}",
                 "Content-Type": "application/json",
             }
 
@@ -384,20 +393,34 @@ class ChatRunner:
                     f"[chat {session_id}] coze http 200 {time.monotonic() - t0:.2f}s",
                     flush=True,
                 )
-                await self._connect_task
-                print(
-                    f"[chat {session_id}] tts ready {time.monotonic() - t0:.2f}s",
-                    flush=True,
-                )
-                tts.start_reader()
+                if not self.text_only:
+                    await self._connect_task
+                    print(
+                        f"[chat {session_id}] tts ready {time.monotonic() - t0:.2f}s",
+                        flush=True,
+                    )
+                    tts.start_reader()
 
                 splitter = SentenceSplitter()
                 current_event: str | None = None
                 failure: dict | None = None
+                has_text = False
 
                 async for raw in response.content:
                     line = raw.decode("utf-8", errors="ignore").strip()
                     if not line:
+                        continue
+                    # Coze 部分错误（如 4101 令牌无权限）仍是 HTTP 200 + 单行 JSON，
+                    # 不按 SSE 解析的话会被整段丢弃，最后只剩一句莫名其妙的 TTS 报错。
+                    if line.startswith("{"):
+                        try:
+                            error = json.loads(line)
+                        except json.JSONDecodeError:
+                            error = None
+                        if isinstance(error, dict) and error.get("code"):
+                            raise RuntimeError(
+                                f"Coze 对话失败：{error.get('code')} {error.get('msg')}"
+                            )
                         continue
                     if line.startswith("event:"):
                         current_event = line[len("event:"):].strip()
@@ -440,7 +463,9 @@ class ChatRunner:
                                             f"{segment[:20]!r}",
                                             flush=True,
                                         )
-                                    await tts.append(segment)
+                                    if not self.text_only:
+                                        await tts.append(segment)
+                                    has_text = True
                     elif current_event == "conversation.chat.failed":
                         failure = data.get("last_error") or data
                     elif current_event == "conversation.chat.completed":
@@ -455,20 +480,26 @@ class ChatRunner:
 
                 tail = splitter.flush()
                 if tail:
-                    await tts.append(tail)
-                await tts.complete()
-                await tts.wait_audio_done()
-                print(
-                    f"[chat {session_id}] audio done {time.monotonic() - t0:.2f}s",
-                    flush=True,
-                )
+                    if not self.text_only:
+                        await tts.append(tail)
+                    has_text = True
+                if not has_text:
+                    raise RuntimeError("模型没有返回任何文本")
+                if not self.text_only:
+                    await tts.complete()
+                    await tts.wait_audio_done()
+                    print(
+                        f"[chat {session_id}] audio done {time.monotonic() - t0:.2f}s",
+                        flush=True,
+                    )
 
         self._emit({"type": "done"})
 
 
-def start(session_id: str, text: str, events: Queue) -> ChatRunner:
+def start(session_id: str, text: str, events: Queue,
+          profile: dict | None = None) -> ChatRunner:
     """启动一轮问答；同一会话尚未结束的上一轮会先被取消。"""
-    runner = ChatRunner(session_id, text, events)
+    runner = ChatRunner(session_id, text, events, profile)
     state = _session_state(session_id)
     previous = state.get("runner")
     if previous is not None and previous is not runner:

@@ -1,0 +1,22 @@
+# 多数字人配置
+#
+# 访问 https://liveavatar.daihuajun.cn/<id> 即加载对应数字人：
+#   - <id> 必须与 assets/<id>/ 素材目录、models/<id>.onnx 模型文件同名
+#   - 根路径 / 使用 default 指定的数字人
+#   - 未列出的 id 会返回 404
+#
+# bot_id / voice 可省略，省略时回退到环境变量或 server/key.py 里的全局值。
+# background / logo 为 assets/imgs 下的图片路径，也可以是完整的 http(s) 地址；
+# 留空则不显示，页面上传的背景图可以临时覆盖 background。
+
+default: model010-1080-short
+
+avatars:
+
+
+  model010-1080-short:
+    name: Pico
+    bot_id: "7401082582928588841"
+    voice: "qwen-audio-3.1-tts-flash-bailian-7f1354a1e1d94b3983b429dcd298af2b"
+    background: assets/imgs/model010-bg.jpg
+    logo: assets/imgs/model010-logo.png

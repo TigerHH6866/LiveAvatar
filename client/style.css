@@ -44,6 +44,18 @@ body {
   background-repeat: no-repeat;
 }
 
+/* 数字人徽标：由 config.yml 的 logo 字段指定，固定在舞台左上角 */
+.logo {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 4;
+  height: 44px;
+  width: auto;
+  max-width: 40%;
+  pointer-events: none;
+}
+
 .stage-tools {
   position: absolute;
   top: 12px;

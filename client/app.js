@@ -20,6 +20,19 @@ const PCM_SECONDS = 180;
 
 const el = (id) => document.getElementById(id);
 
+// 数字人 id 来自地址栏：/fuyang-c0366 → fuyang-c0366；根路径用服务端 config.yml 的默认值
+const AVATAR = (() => {
+  const seg = location.pathname.replace(/^\/+|\/+$/g, '');
+  if (!seg || seg === 'index.html') return '';
+  if (seg.includes('/') || seg.includes('.')) return '';
+  return decodeURIComponent(seg);
+})();
+
+function apiUrl(path) {
+  if (!AVATAR) return path;
+  return `${path}${path.includes('?') ? '&' : '?'}avatar=${encodeURIComponent(AVATAR)}`;
+}
+
 const state = {
   config: null,
   meta: null,
@@ -104,6 +117,8 @@ const scratch = document.createElement('canvas');
 scratch.width = state.meta ? state.meta.crop : 152;
 scratch.height = state.meta ? state.meta.crop : 152;
 const scratchCtx = scratch.getContext('2d');
+// 贴片 alpha 卡（离线生成）：把蒙版和羽化一起烘进 152x152 的 PNG，替代固定羽化矩形
+let patchAlpha = null;
 
 /** 贴片边缘羽化蒙版：外圈 6 像素 alpha 从 0 过渡到 255，避免硬边。 */
 const edgeMask = (() => {
@@ -205,6 +220,35 @@ function syncMask(video, maskVideo) {
   if (diff > MASK_DRIFT && !maskVideo.seeking) maskVideo.currentTime = target;
 }
 
+// 贴片坐标平滑：landmarks 逐帧有 1~2px 抖动，直接画会让脸部边缘闪。
+// 用 EMA 收敛；跳帧/换场景时直接吸附，避免从旧位置慢慢滑过来。
+const BBOX_SMOOTH = 0.35;
+function smoothBbox(meta, loopIndex) {
+  const raw = meta.bbox[meta.loop_order[loopIndex]];
+  const prev = state.bboxSmooth;
+  if (!prev) {
+    state.bboxSmooth = { raw, x: raw[0], y: raw[1], w: raw[2], h: raw[3] };
+    return [raw[0], raw[1], raw[2], raw[3]];
+  }
+  const jump =
+    Math.abs(raw[0] - prev.raw[0]) > 6 ||
+    Math.abs(raw[1] - prev.raw[1]) > 6 ||
+    Math.abs(raw[2] - prev.raw[2]) > 6;
+  prev.raw = raw;
+  if (jump) {
+    prev.x = raw[0];
+    prev.y = raw[1];
+    prev.w = raw[2];
+    prev.h = raw[3];
+  } else {
+    prev.x += (raw[0] - prev.x) * BBOX_SMOOTH;
+    prev.y += (raw[1] - prev.y) * BBOX_SMOOTH;
+    prev.w += (raw[2] - prev.w) * BBOX_SMOOTH;
+    prev.h += (raw[3] - prev.h) * BBOX_SMOOTH;
+  }
+  return [prev.x, prev.y, prev.w, prev.h];
+}
+
 function draw() {
   const canvas = el('stage');
   const ctx = canvas.getContext('2d');
@@ -229,7 +273,7 @@ function draw() {
   // 用旧帧的框贴会把这块脸整体平移/缩放，看起来就是嘴在轻微游走和呼吸。
   const loopFrames = state.meta.loop_frames;
   const loopIndex = ((state.frameAbs % loopFrames) + loopFrames) % loopFrames;
-  const bbox = state.meta.bbox[state.meta.loop_order[loopIndex]];
+  const bbox = smoothBbox(state.meta, loopIndex);
   const crop = state.meta.crop;
   const image = new ImageData(crop, crop);
   const data = patch.data;
@@ -240,9 +284,14 @@ function draw() {
     image.data[j + 3] = 255;
   }
   scratchCtx.putImageData(image, 0, 0);
-  // 边缘羽化：整块硬贴会在下巴/脖子处露出一圈矩形边
+  // 裁边：优先用 alpha 卡（蒙版 + 羽化已烘进去，卡片里的原背景会被压成透明），
+  // 没有 alpha 卡时退回固定 6px 羽化，避免整块硬贴露出矩形边。
   scratchCtx.globalCompositeOperation = 'destination-in';
-  scratchCtx.drawImage(edgeMask, 0, 0);
+  scratchCtx.drawImage(
+    patchAlpha && patchAlpha.naturalWidth ? patchAlpha : edgeMask,
+    0,
+    0,
+  );
   scratchCtx.globalCompositeOperation = 'source-over';
   ctx.drawImage(scratch, bbox[0], bbox[1], bbox[2], bbox[3]);
 }
@@ -504,10 +553,12 @@ function tickLocal() {
 // ---------------------------------------------------------------- 网络
 
 async function loadConfig() {
-  const response = await fetch('/api/config');
+  const response = await fetch(apiUrl('/api/config'));
   if (!response.ok) throw new Error(await response.text());
   state.config = await response.json();
   state.meta = state.config.meta;
+  state.bboxSmooth = null;
+  if (state.config.name) document.title = `${state.config.name} · LiveAvatar`;
 }
 
 function startWorker(prefer, models) {
@@ -516,7 +567,7 @@ function startWorker(prefer, models) {
       state.worker.terminate();
       state.worker = null;
     }
-    const worker = new Worker('./worker.js', { type: 'module' });
+    const worker = new Worker('/worker.js', { type: 'module' });
     worker.onerror = (event) => reject(new Error(event.message || 'worker 启动失败'));
     worker.onmessage = (event) => {
       const message = event.data;
@@ -579,7 +630,7 @@ async function speak(text) {
     const response = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, sessionid: state.sessionId }),
+      body: JSON.stringify({ text, sessionid: state.sessionId, avatar: AVATAR }),
       signal: controller.signal,
     });
     if (!response.ok || !response.body) throw new Error('对话请求失败');
@@ -963,6 +1014,12 @@ async function boot() {
       }
     }
     if (state.compositor) {
+      const alphaUrl = state.config.media.patch_alpha;
+      if (alphaUrl) {
+        patchAlpha = new Image();
+        patchAlpha.crossOrigin = 'anonymous';
+        patchAlpha.src = alphaUrl;
+      }
       maskVideo.src = maskUrl;
       maskVideo.loop = true;
       maskVideo.muted = true;
@@ -1015,14 +1072,17 @@ async function boot() {
       if (file) await playLocalAudio(file);
     });
 
-    // 本地背景图：铺在舞台底层，画布保持透明，数字人就浮在图片上面
-    let bgObjectUrl = null;
+    // 背景：默认取 config.yml 的 background（assets/imgs），本地上传的图临时覆盖，
+    // 「还原」回到配置的默认背景
+    let bgObjectUrl = null;   // 仅记录本地上传产生的 blob URL
     const applyBackground = (url) => {
       const wrap = document.querySelector('.stage-wrap');
-      wrap.style.backgroundImage = url ? `url("${url}")` : '';
+      const fallback = (state.config && state.config.background) || '';
+      const target = url || fallback;
+      wrap.style.backgroundImage = target ? `url("${target}")` : '';
       el('bgclear').hidden = !url;
       if (bgObjectUrl) URL.revokeObjectURL(bgObjectUrl);
-      bgObjectUrl = url;
+      bgObjectUrl = url && url.startsWith('blob:') ? url : null;
     };
     el('bg').addEventListener('click', () => el('bgfile').click());
     el('bgclear').addEventListener('click', () => applyBackground(null));
@@ -1045,6 +1105,14 @@ async function boot() {
       { once: true },
     );
 
+    // 默认背景与徽标：按数字人 id 从 config.yml 读取，logo 固定在舞台左上角
+    applyBackground(null);
+    const logo = el('logo');
+    if (state.config.logo) {
+      logo.onerror = () => { logo.hidden = true; };
+      logo.src = state.config.logo;
+      logo.hidden = false;
+    }
     setLoading('就绪', 1);
     controls.forEach((id) => { el(id).disabled = false; });
     setStatus(`已就绪，可以开始对话 · ${state.provider}`, 'ok');

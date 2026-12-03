@@ -2,6 +2,7 @@
 .venv/
 server/__pycache__/
 tools/
+build/
 
 # 构建输出（根据你的工具选择）
 tools/*

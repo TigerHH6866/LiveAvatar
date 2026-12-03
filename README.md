@@ -8,7 +8,9 @@
 
 ## Update Log
 
-2026-11-26: 新增 iframe 嵌入方式，其他网站可以直接挂一个透明数字人（见下文「嵌入其他网站」）
+2026-12-03: 新的smoothBbox方法，面部更稳定 
+
+2026-11-26: 新增 sdk/iframe 嵌入方式，其他网站可以直接挂一个透明数字人（见下文「嵌入其他网站」）
 
 2026-11-23: demo上线了透明背景功能，右上角可提交新背景图，demo：https://liveavatar.daihuajun.cn
 
@@ -29,7 +31,6 @@ client/          前端：WebGPU 推理 worker + 音频时钟渲染 + WebGL 抠�
 server/          后端：Flask，只做 ASR / 对话 / TTS（app.py, chat.py, asr.py, key.py）
 models/          live_hubert.onnx、<形象>.onnx（视觉模型与数字人同名）
 assets/<形象>/   loop.mp4、mask.mp4、faces/*.webp、meta.json
-tools/           matte_loop.py（离线抠像）、prepare_assets.py、export_onnx.py
 ```
 
 
@@ -67,7 +68,7 @@ client/embed-demo.html   接入示例页（Ctrl+Alt+T 唤出测试面板）
 ### 用法
 
 ```html
-<script src="https://liveavatar.daihuajun.cn/liveavatar.js"></script>
+<script src="https://<host>/liveavatar.js"></script>
 <div id="host"></div>
 <script>
   const avatar = LiveAvatar.mount('#host', { width: 360, height: 640 });
@@ -122,8 +123,6 @@ avatar.on('end', ({ reason }) => console.log('播报结束', reason));
 
 - **音频是主时钟**：TTS 的 16 kHz PCM 收下来后延迟 0.9 s 排队播放，多出来的时间用来提前推理；
   视频帧号由音频采样位置推导，模型窗口固定为「当前帧前后共 12880 个采样」。
-- **只算脸**：模型吃 152x152（内层 144）的脸部裁片，输出同样大小的画面，贴回素材的 bbox。
-  1080p 全画面来自素材循环视频，不占推理。
 - **素材必须下发**：模型输入就是素材本身的脸（与 C++ 引擎一致），但不发 1080p 原图，
   只发 mp4（7 MB）+ lossless WebP 脸卡（4.3 MB）+ 8 KB 的 bbox 表。
 - **降级**：WebGPU 会话创建失败时自动重建 worker 走 wasm（44 ms/帧，帧率不足 25 fps 但可用）。

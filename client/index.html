@@ -4,11 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>LiveAvatar Web</title>
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
     <main class="stage-wrap">
       <canvas id="stage"></canvas>
+      <img id="logo" class="logo" alt="" hidden />
       <video id="source" class="hidden" playsinline muted preload="auto" crossorigin="anonymous"></video>
       <!-- 离线抠像 mask：灰度视频，前端取 R 通道当 alpha，让舞台只留下人物 -->
       <video id="mask" class="hidden" playsinline muted preload="auto" crossorigin="anonymous"></video>
@@ -42,6 +43,6 @@
       </div>
     </div>
 
-    <script type="module" src="./app.js"></script>
+    <script type="module" src="/app.js"></script>
   </body>
 </html>

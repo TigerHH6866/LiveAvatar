@@ -22,7 +22,7 @@ import uuid
 from pathlib import Path
 from queue import Empty, Queue
 
-from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import Flask, Response, abort, jsonify, request, send_from_directory
 
 import asr
 import chat
@@ -35,10 +35,33 @@ mimetypes.add_type("image/webp", ".webp")
 PROJECT = Path(__file__).resolve().parent.parent
 CLIENT_DIR = PROJECT / "client"
 ASSETS_DIR = PROJECT / "assets"
+IMGS_DIR = ASSETS_DIR / "imgs"
 MODELS_DIR = PROJECT / "models"
 
-AVATAR = os.environ.get("LIVEAVATAR_AVATAR", "model010-1080-short")
-AVATAR_DIR = ASSETS_DIR / AVATAR
+CONFIG_PATH = Path(__file__).resolve().parent / "config.yml"
+
+
+def _load_config() -> tuple[str, dict]:
+    """读取 config.yml：返回 (默认数字人, {id: 配置})。"""
+    if not CONFIG_PATH.exists():
+        return "", {}
+    import yaml
+
+    data = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {}
+    avatars = {
+        str(key): value
+        for key, value in (data.get("avatars") or {}).items()
+        if isinstance(value, dict)
+    }
+    default = (
+        os.environ.get("LIVEAVATAR_AVATAR")
+        or str(data.get("default") or "")
+        or next(iter(avatars), "")
+    )
+    return default, avatars
+
+
+DEFAULT_AVATAR, AVATARS = _load_config()
 MAX_UPLOAD = 32 * 1024 * 1024
 
 # 可选：模型/素材/ORT wasm 放在 OSS 时填对象存储前缀（不含结尾斜杠），
@@ -53,20 +76,17 @@ app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
 def _no_cache(response: Response) -> Response:
     if request.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
-    elif request.path.endswith((".html", ".js", ".mjs", ".css")):
+    elif response.mimetype == "text/html" or request.path.endswith((".js", ".mjs", ".css")):
         # 前端代码必须每次回源校验，否则改了 worker.js 浏览器还在跑旧模块。
         response.headers["Cache-Control"] = "no-cache"
     # 跨源隔离：让 onnxruntime-web 的 wasm 线程（SharedArrayBuffer）可用。
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
     response.headers["Cross-Origin-Embedder-Policy"] = "require-corp"
-    # iframe 版数字人：允许任意站点嵌入（不设 X-Frame-Options）
-    if request.path.startswith("/embed") or request.path == "/liveavatar.js":
-        response.headers["Content-Security-Policy"] = "frame-ancestors *"
     return response
 
 
-def _avatar_meta() -> dict:
-    path = AVATAR_DIR / "meta.json"
+def _avatar_meta(avatar: str) -> dict:
+    path = ASSETS_DIR / avatar / "meta.json"
     if not path.exists():
         raise FileNotFoundError(
             f"缺少素材索引 {path}，先运行 tools/prepare_assets.py"
@@ -94,16 +114,46 @@ def index() -> Response:
 
 @app.get("/<path:filename>")
 def client_files(filename: str) -> Response:
-    return send_from_directory(CLIENT_DIR, filename)
+    clean = filename.strip("/")
+    target = CLIENT_DIR / clean if clean else None
+    if target is not None and target.is_file():
+        return send_from_directory(CLIENT_DIR, clean)
+    # /<数字人 id>：单段、无扩展名，返回主页面，由前端读 location.pathname 决定加载谁
+    if not clean or ("/" not in clean and "." not in clean):
+        return send_from_directory(CLIENT_DIR, "index.html")
+    abort(404)
+
+
+def _resolve_avatar(value: str | None) -> str:
+    """把请求里的 id 解析成已配置的数字人；空值用默认。"""
+    avatar = (value or "").strip() or DEFAULT_AVATAR
+    if avatar not in AVATARS:
+        raise LookupError(avatar or "未配置数字人")
+    return avatar
+
+
+def _image_url(value: str | None) -> str:
+    """config.yml 里的图片路径 → 可访问 URL；完整地址原样返回，留空返回空串。"""
+    value = (value or "").strip()
+    if not value:
+        return ""
+    if value.startswith(("http://", "https://", "//", "/")):
+        return value
+    rel = value[len("assets/"):] if value.startswith("assets/") else value
+    rel = rel[len("imgs/"):] if rel.startswith("imgs/") else rel
+    return f"/assets/imgs/{rel}"
 
 
 @app.get("/api/config")
 def config() -> Response:
     try:
-        meta = _avatar_meta()
+        avatar = _resolve_avatar(request.args.get("avatar"))
+    except LookupError as exc:
+        return jsonify(error=f"未知数字人：{exc}"), 404
+    try:
+        meta = _avatar_meta(avatar)
     except FileNotFoundError as exc:
         return jsonify(error=str(exc)), 500
-    avatar = meta["avatar"]
     # 大文件（模型 / 素材 / ORT wasm）配了 OSS 就从对象存储取；留空走本机路由。
     # 注意 OSS 上的目录叫 avatars/，本机路由是 /assets/。
     if ASSET_BASE:
@@ -119,6 +169,9 @@ def config() -> Response:
         vad_base = "/vad"
     return jsonify(
         avatar=avatar,
+        name=str(AVATARS[avatar].get("name") or avatar),
+        background=_image_url(AVATARS[avatar].get("background")),
+        logo=_image_url(AVATARS[avatar].get("logo")),
         meta=meta,
         models={
             "feather": f"{models_base}/live_hubert.onnx",
@@ -129,6 +182,10 @@ def config() -> Response:
             "faces": f"{asset_base}/faces",
             # 离线 RVM 抠像蒙版；素材没跑抠像脚本时为 None，前端回退不透明画面
             "mask": f"{asset_base}/{meta['mask']}" if meta.get("mask") else None,
+            # 贴片 alpha 卡：让模型输出的脸部贴片也按蒙版裁边，去掉卡片里的原背景
+            "patch_alpha": (
+                f"{asset_base}/{meta['patch_alpha']}" if meta.get("patch_alpha") else None
+            ),
             "vad": f"{vad_base}/silero_vad.onnx",
         },
         ort={
@@ -145,6 +202,11 @@ def model_files(filename: str) -> Response:
     return send_from_directory(MODELS_DIR, filename)
 
 
+@app.get("/assets/imgs/<path:filename>")
+def image_files(filename: str) -> Response:
+    return send_from_directory(IMGS_DIR, filename)
+
+
 @app.get("/assets/<avatar>/<path:filename>")
 def asset_files(avatar: str, filename: str) -> Response:
     return send_from_directory(ASSETS_DIR / avatar, filename)
@@ -155,8 +217,7 @@ def vendor_files(filename: str) -> Response:
     return send_from_directory(CLIENT_DIR / "vendor", filename)
 
 
-@app.post("/api/asr")
-def api_asr() -> Response:
+def _asr_response() -> Response:
     upload = request.files.get("audio")
     if upload is None or not upload.filename:
         return jsonify(error="没有收到音频"), 400
@@ -173,19 +234,18 @@ def api_asr() -> Response:
     return jsonify(text=text, empty=not text.strip())
 
 
-@app.post("/api/chat")
-def api_chat() -> Response:
-    payload = request.get_json(silent=True) or {}
-    text = (payload.get("text") or "").strip()
-    session_id = str(payload.get("sessionid") or uuid.uuid4().hex)
-    if not text:
-        return jsonify(error="内容为空"), 400
+@app.post("/api/asr")
+def api_asr() -> Response:
+    """网页版前端内部接口：同源调用，不做鉴权。"""
+    return _asr_response()
 
-    events: Queue = Queue()
-    chat.start(session_id, text, events)
+
+def _sse_response(events: Queue, prefix: list[dict] | None = None) -> Response:
+    """把事件队列转成 SSE 响应；队列里出现 done/error 即结束。"""
 
     def stream():
-        yield f"data: {json.dumps({'type': 'session', 'sessionid': session_id})}\n\n"
+        for item in prefix or []:
+            yield "data: " + json.dumps(item, ensure_ascii=False) + "\n\n"
         while True:
             try:
                 item = events.get(timeout=15)
@@ -205,6 +265,30 @@ def api_chat() -> Response:
     )
 
 
+def _chat_response() -> Response:
+    payload = request.get_json(silent=True) or {}
+    text = (payload.get("text") or "").strip()
+    session_id = str(payload.get("sessionid") or uuid.uuid4().hex)
+    if not text:
+        return jsonify(error="内容为空"), 400
+
+    try:
+        avatar = _resolve_avatar(payload.get("avatar"))
+    except LookupError as exc:
+        return jsonify(error=f"未知数字人：{exc}"), 404
+    profile = {**AVATARS[avatar], "avatar": avatar}
+
+    events: Queue = Queue()
+    chat.start(session_id, text, events, profile)
+    return _sse_response(events, [{"type": "session", "sessionid": session_id}])
+
+
+@app.post("/api/chat")
+def api_chat() -> Response:
+    """网页版前端内部接口：同源调用，不做鉴权。"""
+    return _chat_response()
+
+
 @app.post("/api/interrupt")
 def api_interrupt() -> Response:
     payload = request.get_json(silent=True) or {}
@@ -221,14 +305,24 @@ def api_reset() -> Response:
 
 @app.get("/api/health")
 def api_health() -> Response:
+    avatars = {
+        name: {
+            "ready": (ASSETS_DIR / name / "meta.json").exists()
+            and (MODELS_DIR / f"{name}.onnx").exists(),
+        }
+        for name in AVATARS
+    }
+    return jsonify(ok=True, default=DEFAULT_AVATAR, avatars=avatars)
+
+
+@app.get("/api/avatars")
+def api_avatars() -> Response:
     return jsonify(
-        ok=True,
-        avatar=AVATAR,
-        avatar_ready=AVATAR_DIR.exists(),
-        models_ready=all(
-            (MODELS_DIR / name).exists()
-            for name in ("live_hubert.onnx", f"{AVATAR}.onnx")
-        ),
+        default=DEFAULT_AVATAR,
+        avatars=[
+            {"id": key, "name": str(value.get("name") or key)}
+            for key, value in AVATARS.items()
+        ],
     )
 
 
@@ -236,7 +330,9 @@ if __name__ == "__main__":
     port = int(os.environ.get("LIVEAVATAR_WEB_PORT", "7861"))
     host = os.environ.get("LIVEAVATAR_WEB_HOST", "127.0.0.1")
     print(f"[web] client   = {CLIENT_DIR}")
-    print(f"[web] avatar   = {AVATAR_DIR}")
+    print(f"[web] default  = {DEFAULT_AVATAR}")
+    for name in AVATARS:
+        print(f"[web] avatar   = {name}")
     print(f"[web] models   = {MODELS_DIR}")
     print(f"[web] http://{host}:{port}/")
     app.run(host=host, port=port, threaded=True)
