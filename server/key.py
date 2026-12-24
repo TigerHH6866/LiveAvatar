@@ -8,9 +8,9 @@
 
 # ---------------- Coze ----------------
 COZE_TOKEN = ""
-COZE_BOT_ID = "7401082582928588841"
+COZE_BOT_ID = ""
 
 # ---------------- 阿里云百炼实时 TTS（Qwen-Audio-TTS/CosyVoice） ----------------
-ALIYUN_TTS_API_KEY = ""    # 走环境变量 ALIYUN_TTS_API_KEY
+ALIYUN_TTS_API_KEY = ""
 # 音色（customer_taiyi 复刻音色对应的真实 voice_id）
-ALIYUN_TTS_VOICE = "qwen-audio-3.1-tts-flash-bailian-6e0f2a56fd4e457fa0a653c961c2a29b"
+ALIYUN_TTS_VOICE = ""

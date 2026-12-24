@@ -48,13 +48,16 @@ COZE_TOKEN = _credential("COZE_TOKEN")
 COZE_BOT_ID = _credential("COZE_BOT_ID")
 ALIYUN_TTS_API_KEY = _credential("ALIYUN_TTS_API_KEY")
 ALIYUN_TTS_VOICE = _credential("ALIYUN_TTS_VOICE")
+ALIYUN_WORKSPACE_ID = _credential("ALIYUN_WORKSPACE_ID")
 
 COZE_CHAT_URL = "https://api.coze.cn/v3/chat"
 COZE_USER_ID = "liveavatar_web_user"
 
 ALIYUN_TTS_WS_URL = os.environ.get(
     "LIVEAVATAR_TTS_WS_URL",
-    "wss://llm-prl2mma08soey3qf.cn-beijing.maas.aliyuncs.com/api-ws/v1/inference",
+    f"wss://{ALIYUN_WORKSPACE_ID}.cn-beijing.maas.aliyuncs.com/api-ws/v1/inference"
+    if ALIYUN_WORKSPACE_ID
+    else "",
 )
 ALIYUN_TTS_MODEL = os.environ.get("LIVEAVATAR_TTS_MODEL", "qwen-audio-3.1-tts-flash")
 

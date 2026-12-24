@@ -31,12 +31,11 @@ def _credential(name: str, default: str = "") -> str:
 
 
 ASR_MODEL = os.environ.get("LIVEAVATAR_ASR_MODEL", "qwen-audio-3.1-asr-flash")
-# 参考项目的 key.py 里没有 ALIYUN_WORKSPACE_ID，这里从 TTS 域名反推同一个业务空间。
-_DEFAULT_WORKSPACE = "llm-prl2mma08soey3qf"
+# 业务空间 ID 通过环境变量 ALIYUN_WORKSPACE_ID 或 server/key.py 配置
 WORKSPACE_ID = (
     os.environ.get("ALIYUN_WORKSPACE_ID")
     or _credential("ALIYUN_WORKSPACE_ID")
-    or _DEFAULT_WORKSPACE
+    or ""
 )
 ASR_URL = (
     f"https://{WORKSPACE_ID}.cn-beijing.maas.aliyuncs.com"

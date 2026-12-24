@@ -16,7 +16,7 @@ avatars:
 
   model010-1080-short:
     name: Pico
-    bot_id: "7401082582928588841"
-    voice: "qwen-audio-3.1-tts-flash-bailian-7f1354a1e1d94b3983b429dcd298af2b"
+    bot_id: ""
+    voice: ""
     background: assets/imgs/model010-bg.jpg
     logo: assets/imgs/model010-logo.png
