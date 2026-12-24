@@ -43,7 +43,6 @@ app/             Windows 桌面客户端（Electron）
 pip install -r requirements.txt
 python server/app.py            
 访问：http://127.0.0.1:7861/
-
 ```
 
 当前后端接入了coze agent，百炼asr(qwenqwen-audio-3.1-asr-flash)，百炼tts(qwen-audio-3.1-tts-flash)，需要自行开通key。您也可以自行二次开发接入其他agent和语音模型
@@ -55,12 +54,13 @@ demo：https://liveavatar.daihuajun.cn
 
 
 ## Windows 桌面客户端（app）
-免安装版下载：https://pan.quark.cn/s/db71f98e4de2
-内置了两个角色
+免安装版下载：https://pan.quark.cn/s/db71f98e4de2 内置了两个角色
+## 注意：本项目所有公共数字形象均仅能用于个人研究、学习、娱乐、演示。不得商用！
+## 如果想定制自己的真人桌宠(仅大头)，看文末。商用不受大头限制
 
 <p align="center">
-  <img src="assets/media/app-1.jpg" width="50%" />
-  <img src="assets/media/app-2.jpg" width="50%" />
+  <img src="assets/media/app-1.jpg" width="49%" />
+  <img src="assets/media/app-2.jpg" width="49%" />
 </p>
 
 `app/` 是基于 Electron 的 Windows 桌面客户端源码，把数字人作为透明、无边框、始终置顶的悬浮窗口运行在桌面上，内置 Node 后端，无需另外启动 Python 服务。
