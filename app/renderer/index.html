@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LiveAvatar Desktop</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/desktop.css" />
+  </head>
+  <body>
+    <main class="stage-wrap">
+      <canvas id="stage"></canvas>
+      <img id="logo" class="logo" alt="" hidden />
+      <video id="source" class="hidden" playsinline muted preload="auto" crossorigin="anonymous"></video>
+      <video id="mask" class="hidden" playsinline muted preload="auto" crossorigin="anonymous"></video>
+      <div id="bubbles" class="bubbles"></div>
+      <div class="stage-tools">
+        <button id="bg" class="chip" title="上传本地背景图">背景图</button>
+        <button id="bgclear" class="chip" title="恢复默认背景" hidden>还原</button>
+      </div>
+      <input id="bgfile" type="file" accept="image/*" hidden />
+    </main>
+
+    <footer class="bar">
+      <div class="bar-top">
+        <div id="status" class="status">加载中…</div>
+        <button id="site-link" class="site-link" type="button" title="打开 LiveAvatar 官网">LiveAvatar官网</button>
+      </div>
+      <div class="controls">
+        <button id="mic" class="icon" title="开启/关闭自由对话（自动断句）">🎤</button>
+        <input id="text" type="text" placeholder="输入消息，或直接说话" autocomplete="off" />
+        <button id="send">发送</button>
+        <button id="file" class="ghost" hidden>音频文件</button>
+        <button id="stop" class="ghost" hidden></button>
+        <button id="gear" class="icon gear" title="设置" aria-label="设置">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.2" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1.03-1.56V2a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.07z" />
+          </svg>
+        </button>
+      </div>
+      <input id="audiofile" type="file" accept="audio/*" hidden />
+    </footer>
+
+    <div id="loading" class="loading">
+      <div class="loading-card">
+        <div class="spinner"></div>
+        <div id="loading-text">正在加载…</div>
+        <div class="loading-track"><div id="loading-fill" class="loading-fill"></div></div>
+        <div class="loading-tip">首次加载模型包，请稍后</div>
+      </div>
+    </div>
+
+    <div id="settings-overlay" class="settings-overlay" hidden>
+      <div class="settings-panel" role="dialog" aria-modal="true" aria-label="设置">
+        <div class="settings-head">
+          <div class="settings-title">设置</div>
+          <button id="settings-close" class="icon-btn" title="关闭" aria-label="关闭">×</button>
+        </div>
+        <div class="settings-body">
+          <section class="settings-section">
+            <h3>数字人</h3>
+            <label>选择数字人<select id="set-avatar"></select></label>
+          </section>
+          <section class="settings-section">
+            <h3>Coze Agent</h3>
+            <label>Token<input id="set-coze-token" type="password" autocomplete="off" placeholder="Coze 访问令牌" /></label>
+            <label>Bot ID<input id="set-coze-bot" type="text" placeholder="机器人 ID" /></label>
+          </section>
+          <section class="settings-section">
+            <h3>ASR / TTS（语音识别与合成）</h3>
+            <label>API Key<input id="set-speech-key" type="password" autocomplete="off" placeholder="阿里云百炼 API Key" /></label>
+            <label>Workspace ID<input id="set-speech-workspace" type="text" placeholder="你的 Workspace ID" /></label>
+            <label>Voice<input id="set-speech-voice" type="text" placeholder="音色 ID" /></label>
+          </section>
+        </div>
+        <div class="settings-foot">
+          <button id="quit-app" class="ghost-btn">退出应用</button>
+          <div id="settings-msg" class="settings-msg"></div>
+          <button id="settings-save" class="primary-btn">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="/desktop.js" defer></script>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

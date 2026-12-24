@@ -1,0 +1,9 @@
+node_modules/
+.userdata/
+smoke*.png
+.test-settings.json
+.dev-settings.json
+dist/
+
+# 运行资源（模型、素材、ORT/VAD 等大文件，通过 Release 或脚本准备）
+resources/

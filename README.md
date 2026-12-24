@@ -4,9 +4,11 @@
 基于C++引擎开发，游览器webgpu或WASM模式推理，模型跑在客户端上，服务器与客户端都不需要显卡，随便一块cpu就可以。PC端现代浏览器运行流畅，口型良好
 
 ## 👌 零显卡-响应快-高并发-低成本
-## 🎉 用于Ai客服、Ai培训、Ai教师、虚拟面试、微课制作、Ai员工、追忆亲人
+## 🎉 用于Ai客服、Ai培训、Ai教师、虚拟面试、微课制作、Ai员工、追忆亲人、真人桌宠陪伴
 
 ## Update Log
+
+2026-12-24: 真人桌宠程序开源 
 
 2026-12-03: 新的smoothBbox方法，面部更稳定 
 
@@ -18,8 +20,8 @@
 ## 效果预览
 
 <p align="center">
-  <img src="assets/media/ScreenShot_2026-11-27_103559_493.jpg" width="32%" />
-  <img src="assets/media/furvibe-1.jpg" width="32%" />
+  <img src="assets/media/home.jpg" width="32%" />
+  <img src="assets/media/home-1.jpg" width="32%" />
   <img src="assets/media/furvibe-2.jpg" width="32%" />
 </p>
 
@@ -31,6 +33,7 @@ client/          前端：WebGPU 推理 worker + 音频时钟渲染 + WebGL 抠�
 server/          后端：Flask，只做 ASR / 对话 / TTS（app.py, chat.py, asr.py, key.py）
 models/          live_hubert.onnx、<形象>.onnx（视觉模型与数字人同名）
 assets/<形象>/   loop.mp4、mask.mp4、faces/*.webp、meta.json
+app/             Windows 桌面客户端（Electron）
 ```
 
 
@@ -49,6 +52,44 @@ python server/app.py
 demo：https://liveavatar.daihuajun.cn
 
 调试后端：`?ep=webgpu` 强制 WebGPU、`?ep=wasm` 强制 wasm。
+
+
+## Windows 桌面客户端（app）
+免安装版下载：https://pan.quark.cn/s/db71f98e4de2
+内置了两个角色
+
+<p align="center">
+  <img src="assets/media/app-1.jpg" width="50%" />
+  <img src="assets/media/app-2.jpg" width="50%" />
+</p>
+
+`app/` 是基于 Electron 的 Windows 桌面客户端源码，把数字人作为透明、无边框、始终置顶的悬浮窗口运行在桌面上，内置 Node 后端，无需另外启动 Python 服务。
+
+- 默认窗口 512×512，透明背景，人物自适应留空；拖动窗口移动，双击数字人打断播报
+- 自动扫描 `app/resources/web/assets/` 下同时具备 `meta.json` 和 `models/<id>.onnx` 的数字人目录，可在设置中切换
+- 麦克风常开，内置 Silero VAD 人声检测与断句，自动 ASR → Coze Agent → TTS 流式播报
+- 底部交互栏在鼠标移出窗口时自动隐藏，鼠标移入时显示；字幕气泡在交互栏隐藏时贴近窗口底部
+- 右上角设置入口可填写 Coze（Token、Bot ID）和 阿里百炼ASR/TTS（API Key、Workspace ID、Voice）注意tts用的是qwen-audio-3.1-tts-flash，配置保存在用户目录 `settings.json`
+- coze和百炼都有免费体验额度，大家自行扒拉
+
+### 开发运行
+
+```bash
+cd app
+npm install
+# 准备运行资源：从免安装版提取 assets、client、models复制到 app/resources/web 下
+npm start
+```
+
+### 打包 Windows 应用
+
+```bash
+cd app
+npm install
+npm run build
+```
+
+产物输出到 `app/dist/`：`LiveAvatar-<version>-win-x64.zip`（免安装压缩包，解压后运行 `LiveAvatar.exe`）以及 `win-unpacked/` 目录。`app/resources/web` 会通过 `extraResources` 一起打包，不进入 asar。
 
 
 ## 嵌入其他网站（iframe）
@@ -118,15 +159,6 @@ avatar.on('end', ({ reason }) => console.log('播报结束', reason));
 - 默认没有界面；`embed-demo.html` 的测试面板用 `Ctrl+Alt+T` 显示。
 - 自动播放：SDK 已给 iframe 加 `allow="autoplay"`；若浏览器仍拦截，会通过 `error` 事件提示，引导用户先点一下页面即可。
 
-
-## 关键设计
-
-- **音频是主时钟**：TTS 的 16 kHz PCM 收下来后延迟 0.9 s 排队播放，多出来的时间用来提前推理；
-  视频帧号由音频采样位置推导，模型窗口固定为「当前帧前后共 12880 个采样」。
-- **素材必须下发**：模型输入就是素材本身的脸（与 C++ 引擎一致），但不发 1080p 原图，
-  只发 mp4（7 MB）+ lossless WebP 脸卡（4.3 MB）+ 8 KB 的 bbox 表。
-- **降级**：WebGPU 会话创建失败时自动重建 worker 走 wasm（44 ms/帧，帧率不足 25 fps 但可用）。
-- 模型是 fp32 ONNX（33.7 MB），首次加载偏重，后续靠浏览器 HTTP 缓存。
 
 
 ## 实测（i5-12490）
